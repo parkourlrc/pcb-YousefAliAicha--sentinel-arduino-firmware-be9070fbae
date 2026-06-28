@@ -1,76 +1,95 @@
-# SENTINEL — Realistic Traffic-Light FSM v1.0
+# SENTINEL — Adaptive Traffic-Light FSM v1.0
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Arduino-orange)
 ![Board](https://img.shields.io/badge/board-Arduino%20UNO%20R3-blue)
-![Diagnostics](https://img.shields.io/badge/diagnostics-Serial-green)
+![Diagnostics](https://img.shields.io/badge/diagnostics-Serial%209600-green)
 
-A real-time, highly responsive traffic-light finite state machine built on the **Arduino UNO R3 (ATmega328P)**[cite: 2]. As detailed in `sentinel.ino`, the system manages a 3-LED traffic junction, an active audio alert buzzer, and an asynchronous multiplexed 7-segment countdown display—all integrated with smart, dynamic overrides for both pedestrians and automated night-time traffic[cite: 2].
+![SENTINEL Demo](assets/demo.gif)
+
+A deterministic, fully offline traffic-light controller running on the **Arduino UNO R3 (ATmega328P)**. SENTINEL manages a 3-LED traffic junction, a multiplexed 7-segment countdown display, a pedestrian crossing system, and an automated night-mode vehicle detection pipeline — all in a single non-blocking loop with no external libraries.
 
 ---
 
 ## Features
 
-**Hardware Engine**
+**FSM Core**
 
-- **Asynchronous Multiplex Display** — Utilizes a non-blocking 2ms time-slice multiplexing algorithm via a 74HC595 shift register[cite: 2]. It alternates segment data dynamically onto the counter digits without using CPU-freezing delays[cite: 2].
-- **Dynamic 3-LED Cluster** — Drives Red, Yellow, and Green LEDs with custom end-of-stage warning blink states during transitions[cite: 2].
-- **Rhythmic Audio Alert Engine** — Powered by an active buzzer to deliver structural audio cues that scale in frequency and pacing based on pedestrian state urgency[cite: 2].
+- Three-state machine: RED (30s) → YELLOW (5s) → GREEN (25s) → YELLOW (5s) → repeat
+- End-of-phase warning blink on RED (600ms period) and GREEN (300ms period) during the final 3 seconds
+- 7-segment countdown display driven through a 74HC595 shift register, multiplexed at 2ms intervals across two active digits — no `delay()` in the display path
 
-**Automation Logic**
+**Pedestrian Crossing**
 
-- **Smart Night Intervention** — When ambient light levels drop below the dark threshold ($LDR < 50$), automated car detection activates during Red cycles[cite: 2]. If a vehicle approaches the ultrasonic sensor ($\le 20\text{ cm}$) and idles for 2 full seconds, the system cuts the Red phase short, warns cross-traffic with an accelerated flash, and grants a Green light[cite: 2].
-- **Pedestrian Cross-Walk Preemption** — A capacitive TTP223 touch sensor schedules immediate or queued safe-passage priority windows[cite: 2]. If triggered when Red time is $\le 15\text{ s}$, it overrides standard cycles to enforce a synchronized 10-second crossing period paired with distinct rhythmic audio pacing[cite: 2].
+- TTP223 capacitive touch sensor triggers a 10-second safe-passage window
+- If triggered with 15 seconds or less remaining in RED: activates immediately
+- If triggered with more than 15 seconds remaining: queues for the next RED phase
+- One crossing per RED cycle — subsequent touches in the same cycle are ignored
+- Buzzer pulses at 880 Hz (double-beep, 600ms interval) during crossing, escalating to 1050 Hz (single-beep, 300ms interval) in the final 3 seconds
 
-**Serial Diagnostics** (Operating at 9600 Baud)[cite: 2]
+**Night Mode**
 
-| Command   | Effect                                                                                              |
-| :-------- | :-------------------------------------------------------------------------------------------------- |
-| `L` / `l` | Force immediate LDR analog sweep and print light level[cite: 2]                                     |
-| `D` / `d` | Print the absolute latest sonar absolute distance log (cm)[cite: 2]                                 |
-| `S` / `s` | Stream a diagnostic engine snapshot (FSM state, elapsed/remaining time, sensor parameters)[cite: 2] |
+- LDR sampled every 500ms on A0 via a 1kΩ voltage divider
+- Night mode arms when LDR ADC reading drops below 50
+- After 15 seconds into a RED phase, HC-SR04 begins scanning every 60ms
+- If a vehicle is detected within 20 cm continuously for 2 seconds: RED warning blink (200ms period, 2s duration), then immediate GREEN at a shortened 10-second duration
+- Night RED is also shortened to 25 seconds on the following cycle
+
+**Serial Diagnostics (9600 baud)**
+
+| Command | Effect |
+|---|---|
+| `L` / `l` | Print current LDR ADC value, threshold, and DAY/NIGHT status |
+| `D` / `d` | Print last sonar distance reading in cm |
+| `S` / `s` | Full FSM snapshot: state, elapsed time, remaining time, night mode status, pedestrian flags |
 
 ---
 
 ## Hardware Requirements
 
-| Component                         | Quantity | Notes                                                     |
-| :-------------------------------- | :------- | :-------------------------------------------------------- |
-| Arduino UNO R3                    | 1        | ATmega328P based main MCU[cite: 2]                        |
-| Traffic LEDs (Red, Yellow, Green) | 1 each   | Standard signaling indicators[cite: 2]                    |
-| Active Buzzer                     | 1        | Audio alert engine[cite: 2]                               |
-| TTP223 Touch Sensor Module        | 1        | Pedestrian cross-request trigger[cite: 2]                 |
-| 74HC595 Shift Register            | 1        | Handles 7-segment data path expansion[cite: 2]            |
-| 4-Digit 7-Segment Display         | 1        | Common Cathode multiplexed configuration[cite: 2]         |
-| HC-SR04 Ultrasonic Sensor         | 1        | Vehicle presence detection[cite: 2]                       |
-| Light Dependent Resistor (LDR)    | 1        | Ambient night-mode light sensing[cite: 2]                 |
-| 1 kΩ Resistor                     | 1        | Pull-down resistor bridging LDR Signal to Ground[cite: 2] |
+| Component | Quantity | Notes |
+|---|---|---|
+| Arduino UNO R3 | 1 | ATmega328P, 5V logic |
+| Red, Yellow, Green LED (5mm) | 1 each | Standard diffused, Vf 2.0–2.2V |
+| 220Ω resistor | 3 | Current limiting, one per traffic LED |
+| Active buzzer (5V) | 1 | Built-in oscillator, draws ~30mA — must be transistor-driven |
+| 2N2222 NPN transistor | 1 | Buzzer driver — keeps MCU pin current at ~5mA |
+| 1kΩ resistor | 1 | 2N2222 base resistor |
+| 10kΩ resistor | 1 | 2N2222 base pull-down, keeps buzzer off at boot |
+| TTP223 touch sensor module | 1 | Capacitive, 2.5–5.5V, clean HIGH/LOW output |
+| 74HC595 shift register | 1 | 8-bit serial-to-parallel, drives segment lines |
+| 4-digit 7-segment display | 1 | Common Cathode — verify with CC/CA test before wiring |
+| HC-SR04 ultrasonic sensor | 1 | 5V supply, 5V ECHO output |
+| LDR (photoresistor) | 1 | Ambient light sensing |
+| 1kΩ resistor | 1 | LDR voltage divider pull-down to GND |
+| 100nF ceramic capacitor | 1 | Decoupling cap on 74HC595 VCC pin |
 
 ---
 
 ## Wiring
 
-A complete hardware layout map is documented directly inside `sentinel.ino`[cite: 2].
+Full pin-level connection map is documented inside `sentinel.ino`.
 
-Quick summary of the digital and analog architecture mapping[cite: 2]:
+| Arduino Pin | Connected to |
+|---|---|
+| D2 | Red LED (via 220Ω) |
+| D3 | Yellow LED (via 220Ω) |
+| D4 | Green LED (via 220Ω) |
+| D5 | 2N2222 base (via 1kΩ) — drives buzzer |
+| D6 | TTP223 SIG (touch sensor) |
+| D7 | 74HC595 SRCLK (shift clock) |
+| D8 | 74HC595 RCLK (latch clock) |
+| D9 | 74HC595 SER (serial data) |
+| D10 | 7-segment DIG4 (ones digit) |
+| D11 | 7-segment DIG3 (tens digit) |
+| D12–D13 | 7-segment DIG1–DIG2 (driven HIGH, unused) |
+| A0 | LDR signal (voltage divider mid-point) |
+| A1 (D15) | HC-SR04 TRIG |
+| A2 (D16) | HC-SR04 ECHO |
 
-| Arduino Pin | Connected to                                                |
-| :---------- | :---------------------------------------------------------- |
-| D2          | Red Traffic LED[cite: 2]                                    |
-| D3          | Yellow Traffic LED[cite: 2]                                 |
-| D4          | Green Traffic LED[cite: 2]                                  |
-| D5          | Active Buzzer (I/O Signal)[cite: 2]                         |
-| D6          | TTP223 Touch Sensor Input[cite: 2]                          |
-| D7          | 74HC595 Shift Register Clock (SRCLK)[cite: 2]               |
-| D8          | 74HC595 Latch Clock (RCLK)[cite: 2]                         |
-| D9          | 74HC595 Serial Data Input (SER)[cite: 2]                    |
-| D10         | 7-Segment Digit Line 4 (DIG4 - Ones Column)[cite: 2]        |
-| D11         | 7-Segment Digit Line 3 (DIG3 - Tens Column)[cite: 2]        |
-| D12–D13     | 7-Segment Digit Lines 1 & 2 (Driven HIGH - Unused)[cite: 2] |
-| A0          | LDR Signal (Analog Input Voltage Divider)[cite: 2]          |
-| A1 (D15)    | HC-SR04 Ultrasonic Trigger (TRIG)[cite: 2]                  |
-| A2 (D16)    | HC-SR04 Ultrasonic Echo (ECHO)[cite: 2]                     |
-| GND / 5V    | Common Ground & power distribution rails[cite: 2]           |
+> **Note on A1/A2:** the ATmega328P analog pins double as digital I/O (D15/D16). Using them here frees all of D0–D13 for the LED, buzzer, shift register, and digit lines.
+
+> **Note on CC/CA:** before wiring the 7-segment display, confirm whether it is Common Cathode or Common Anode using a coin cell test. Set the `#define COMMON_CATHODE` flag at the top of `sentinel.ino` accordingly. Wiring the wrong type will produce no output.
 
 ---
 
@@ -79,60 +98,79 @@ Quick summary of the digital and analog architecture mapping[cite: 2]:
 ### 1. Prerequisites
 
 - [Arduino IDE 2.x](https://www.arduino.cc/en/software)
-- No specialized external libraries are required! The code runs completely bare-metal utilizing built-in structural commands like `pulseIn()` and standard hardware definitions for optimal execution speeds[cite: 2].
+- No external libraries required — the sketch uses only Arduino built-ins (`tone()`, `pulseIn()`, `millis()`)
 
-### 2. Flashing the Board
+### 2. Configure Display Type
 
-1. Open `sentinel.ino` in your Arduino IDE[cite: 2].
-2. Select _Tools → Board → Arduino Uno_.
-3. Select the active COM port under _Tools → Port_.
-4. Click **Upload**.
+At the top of `sentinel.ino`, set the flag matching your display:
 
-On system initialization, the system executes a rapid **Hardware Self-Test**, firing all indicators, displaying diagnostic layouts across the 7-segment array, and chirping the audio buzzer before launching natively into `STATE_RED`[cite: 2].
+```cpp
+#define COMMON_CATHODE true   // true for CC, false for CA
+```
+
+### 3. Flash the Board
+
+1. Open `firmware/sentinel/sentinel.ino` in Arduino IDE
+2. Select `Tools → Board → Arduino Uno`
+3. Select the correct port under `Tools → Port`
+4. Click **Upload**
+
+On boot, SENTINEL runs a hardware self-test: all three LEDs fire simultaneously, both active display digits show `8`, and the buzzer chirps once. The system then enters `STATE_RED` and the countdown begins.
 
 ---
 
 ## How It Works
 
-As outlined in `README.md` for our companion network systems[cite: 1], our firmware emphasizes non-blocking state loops. `sentinel.ino` follows this paradigm by replacing heavy hardware block commands and loop freezes with lightweight millisecond interval matrices gated by time-slice tracking (`millis()`)[cite: 2].
+SENTINEL uses a single non-blocking `loop()` — no `delay()` calls in the main execution path. Every timed action is gated by `millis()` interval checks, keeping the MCU free to service sensors, inputs, and the display multiplexer on every tick.
 
-**Data & State Topology:**
+**Cycle diagram:**
 
-```text
-[LDR Light Sweep]
-        │
-        ▼
-[Night Mode Threshold?]
-        │
-        ▼
-[Engage HC-SR04 Sonar Tracking]
-        │
-        ├─────────────────────────────────────────┐
-        │                                         │
-[TTP223 Touch Sensor]                             │
-        │                                         │
-        ▼                                         │
-[Pedestrian Request?]                             │
-        │                                         │
-        ▼                                         │
-[Pre-empt / Queue FSM Window]                     │
-        │                                         │
-        └──────────────────────┬──────────────────┘
-                               ▼
-                 [State Transition Evaluation]
-                               │
-                               ▼
-                  [Dynamic Actuator Steps]
-                               │
-                               ▼
-                  [Non-Blocking Multiplex]
+```
+RED (30s) ──► YELLOW (5s) ──► GREEN (25s) ──► YELLOW (5s) ──► RED ...
+    │                               │
+    │ [touch, <=15s remaining]      │ [touch while GREEN]
+    ▼                               ▼
+ PED WINDOW (10s)            queued for next RED
+    │
+    ▼
+ back to RED remainder
+
+RED (night, >=15s elapsed + car at <=20cm for 2s)
+    │
+    ▼
+ NIGHT WARNING (200ms blink, 2s)
+    │
+    ▼
+ GREEN NIGHT (10s) ──► YELLOW (5s) ──► RED NIGHT (25s) ...
 ```
 
-### State Engine Control Rules
+**Night mode substate machine:**
 
-- **STATE_RED** — Standard 30-second cycle ($DURATION\_RED = 30000\text{ ms}$)[cite: 5, 15]. If night mode is engaged and tripped by a vehicle override, the subsequent cycle scales down to a 25-second window ($DURATION\_RED\_NIGHT = 25000\text{ ms}$)[cite: 5, 15, 81]. It continuously evaluates pedestrian touch inputs, manages queue flags, and monitors vehicle idle states via the ultrasonic sensor[cite: 5, 95, 100].
-- **STATE_GREEN** — Standard 25-second window ($DURATION\_GREEN = 25000\text{ ms}$)[cite: 6, 15]. If activated following a night-mode vehicle trigger, it runs a shortened 10-second cross-traffic phase ($DURATION\_GREEN\_NIGHT = 10000\text{ ms}$)[cite: 16, 83]. Enforces a brief dual-tone confirmation beep upon entry[cite: 6, 71, 110].
-- **STATE_YELLOW** — Strict, fixed 5-second structural buffer zone ($DURATION\_YELLOW = 5000\text{ ms}$) helping prevent unexpected overlapping transition crashes[cite: 7, 16, 85].
+| Substate | Condition to advance |
+|---|---|
+| `NIGHT_IDLE` | 15 seconds elapsed in current RED phase |
+| `NIGHT_POLLING` | Vehicle within 20 cm for 2 continuous seconds |
+| `NIGHT_WARNING` | 2-second warning blink completes |
+| `NIGHT_DONE` | Locked out for the remainder of the current RED cycle |
+
+---
+
+## Timing Reference
+
+| Parameter | Value |
+|---|---|
+| RED duration (day) | 30s |
+| RED duration (night, post-override) | 25s |
+| GREEN duration (day) | 25s |
+| GREEN duration (night override) | 10s |
+| YELLOW duration | 5s |
+| Pedestrian window | 10s |
+| End-of-phase warning blink | last 3s |
+| Night mode sonar arm delay | 15s into RED |
+| Vehicle confirmation hold | 2s continuous |
+| Sonar poll interval | 60ms |
+| LDR sample interval | 500ms |
+| Display mux interval | 2ms |
 
 ---
 
