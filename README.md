@@ -54,21 +54,20 @@ A deterministic, fully offline traffic-light controller running on the **Arduino
 | 220Ω resistor | 3 | Current limiting, one per traffic LED |
 | Active buzzer (5V) | 1 | Built-in oscillator, draws ~30mA — must be transistor-driven |
 | 2N2222 NPN transistor | 1 | Buzzer driver — keeps MCU pin current at ~5mA |
-| 1kΩ resistor | 1 | 2N2222 base resistor |
+| 1kΩ resistor | 2 | 2N2222 base resistor + LDR voltage divider pull-down |
 | 10kΩ resistor | 1 | 2N2222 base pull-down, keeps buzzer off at boot |
 | TTP223 touch sensor module | 1 | Capacitive, 2.5–5.5V, clean HIGH/LOW output |
 | 74HC595 shift register | 1 | 8-bit serial-to-parallel, drives segment lines |
-| 4-digit 7-segment display | 1 | Common Cathode — verify with CC/CA test before wiring |
+| 4-digit 7-segment display | 1 | Common Anode or Common Cathode — verify before wiring, set flag in firmware |
 | HC-SR04 ultrasonic sensor | 1 | 5V supply, 5V ECHO output |
 | LDR (photoresistor) | 1 | Ambient light sensing |
-| 1kΩ resistor | 1 | LDR voltage divider pull-down to GND |
 | 100nF ceramic capacitor | 1 | Decoupling cap on 74HC595 VCC pin |
 
 ---
 
 ## Wiring
 
-Full pin-level connection map is documented inside `sentinel.ino`.
+Full pin-level connection map is in [WIRING.md](WIRING.md).
 
 | Arduino Pin | Connected to |
 |---|---|
@@ -90,6 +89,12 @@ Full pin-level connection map is documented inside `sentinel.ino`.
 > **Note on A1/A2:** the ATmega328P analog pins double as digital I/O (D15/D16). Using them here frees all of D0–D13 for the LED, buzzer, shift register, and digit lines.
 
 > **Note on CC/CA:** before wiring the 7-segment display, confirm whether it is Common Cathode or Common Anode using a coin cell test. Set the `#define COMMON_CATHODE` flag at the top of `sentinel.ino` accordingly. Wiring the wrong type will produce no output.
+
+### PCB Design
+
+![SENTINEL PCB](assets/sentinel-pcb.png)
+
+A custom PCB was designed in KiCad, integrating all components onto a single board: Arduino UNO R3 footprint, 74HC595 shift register, 4-digit 7-segment display, 2N2222 buzzer driver circuit, traffic LEDs with current-limiting resistors, custom-designed TTP223 touch sensor footprint, LDR voltage divider, and HC-SR04 connector pads. KiCad project files are in `hardware/`.
 
 ---
 

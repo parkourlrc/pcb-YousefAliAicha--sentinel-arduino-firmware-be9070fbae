@@ -66,7 +66,7 @@
  */
 
 
-#define COMMON_CATHODE true // type of 4-digit 7-segment display
+#define COMMON_CATHODE false // type of 4-digit 7-segment display
 
 // ── PINS ──────────────────────────────────────────────────────────
 #define PIN_RED         2
